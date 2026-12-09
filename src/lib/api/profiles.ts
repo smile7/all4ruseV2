@@ -1,6 +1,7 @@
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { format } from "date-fns";
 
+import { EVENT_LIST_COLUMNS } from "~/lib/api/event-columns";
 import {
   buildUsernameCandidate,
   deriveUsernameFromEmail,
@@ -36,8 +37,12 @@ function mapTags(eventTags: unknown): Tag[] {
 }
 
 // Supabase join adds event_tags to the row at runtime — typed as unknown
-// since the generated types only reflect the base table columns.
-type EventRow = Tables<"events"> & { event_tags: unknown };
+// since the generated types only reflect the base table columns. `description`
+// is optional because list queries omit it (see EVENT_LIST_COLUMNS).
+type EventRow = Omit<Tables<"events">, "description"> & {
+  description?: string;
+  event_tags: unknown;
+};
 
 function mapEvent(row: EventRow): Event {
   const { event_tags, ...rest } = row;
@@ -224,12 +229,13 @@ export const profilesApi = {
     const [upcomingResult, countResult] = await Promise.all([
       client
         .from("events")
-        .select("*, event_tags(tags(id, title))")
+        .select(`${EVENT_LIST_COLUMNS}, event_tags(tags(id, title))`)
         .eq("createdBy", userId)
         .eq("isEventActive", true)
         .gte("endDate", today)
         .order("startDate", { ascending: true })
-        .order("startTime", { ascending: true }),
+        .order("startTime", { ascending: true })
+        .overrideTypes<EventRow[], { merge: false }>(),
 
       client
         .from("events")
@@ -252,12 +258,13 @@ export const profilesApi = {
     const today = todayStr();
     const { data, error } = await client
       .from("events")
-      .select("*, event_tags(tags(id, title))")
+      .select(`${EVENT_LIST_COLUMNS}, event_tags(tags(id, title))`)
       .eq("createdBy", userId)
       .eq("isEventActive", true)
       .lt("endDate", today)
       .order("startDate", { ascending: false })
-      .order("startTime", { ascending: false });
+      .order("startTime", { ascending: false })
+      .overrideTypes<EventRow[], { merge: false }>();
 
     if (error) throw error;
     return (data ?? []).map(mapEvent);
@@ -271,7 +278,9 @@ export const profilesApi = {
     const today = todayStr();
     const { data, error } = await client
       .from("saved_events")
-      .select("events!inner(*, event_tags(tags(id, title)))")
+      .select(
+        `events!inner(${EVENT_LIST_COLUMNS}, event_tags(tags(id, title)))`,
+      )
       .eq("user_id", userId)
       .gte("events.endDate", today)
       .order("events(startDate)", { ascending: true });

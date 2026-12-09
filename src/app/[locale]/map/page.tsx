@@ -5,8 +5,7 @@ import { Loader2 } from "lucide-react";
 
 import { EventsMapView } from "~/components/EventsMap/EventsMapView";
 import { routing } from "~/i18n/routing";
-import { eventsApi } from "~/lib/api";
-import { createSupabasePublicServerClient } from "~/lib/supabase/server";
+import { getCachedActiveEvents } from "~/lib/public-events-cache";
 
 export const revalidate = 43200;
 
@@ -33,9 +32,7 @@ export async function generateMetadata({ params }: Props) {
 export default async function MapPage({ params }: Props) {
   const { locale } = await params;
   setRequestLocale(locale);
-  const client = createSupabasePublicServerClient();
-  // Fetch active events just like the home page
-  const events = await eventsApi.getActiveEvents(client, {});
+  const events = await getCachedActiveEvents();
 
   return (
     <div className="max-w-9xl mx-auto flex w-full flex-col px-4 pt-4 sm:px-6 lg:px-8">

@@ -8,6 +8,7 @@ import {
   RELATED_EVENTS_COUNT,
   RELATED_EVENTS_MIN_COUNT,
 } from "~/constants";
+import { EVENT_LIST_COLUMNS } from "~/lib/api/event-columns";
 import { sanitizeEventDescription } from "~/lib/event-description-html";
 import { buildEventSlugFromTitle } from "~/lib/event-slug";
 import {
@@ -27,10 +28,11 @@ type Client = SupabaseClient<Database>;
 
 // Supabase join adds event_tags to the row at runtime — typed as unknown
 // since the generated types only reflect the base table columns. `description`
-// is optional because list queries omit it (see LIST_COLUMNS).
+// is optional because list queries omit it (see EVENT_LIST_COLUMNS).
 type EventRow = Omit<Tables<"events">, "description"> & {
   description?: string;
   event_tags: unknown;
+  matched_tags?: unknown;
 };
 
 type QueryResult = {
@@ -70,7 +72,7 @@ function mapTags(eventTags: unknown): Tag[] {
 }
 
 function mapEvent(row: EventRow): Event {
-  const { event_tags, ...rest } = row;
+  const { event_tags, matched_tags: _matchedTags, ...rest } = row;
   return { ...rest, tags: mapTags(event_tags) };
 }
 
@@ -135,62 +137,33 @@ function filterByHost(events: Event[], host: string | undefined): Event[] {
 }
 
 // Base query shared by all listing functions.
-// Selects all event fields plus tags joined through event_tags.
-/**
- * Every column except `description`. Card, map and calendar views never render
- * the description, but it is ~1.8 KB of HTML per row and ends up in the client
- * payload for all of them, so listing it out beats `*` here. Keep in sync with
- * the events table when columns are added.
- */
-const LIST_COLUMNS = [
-  "id",
-  "created_at",
-  "updated_at",
-  "published_at",
-  "createdBy",
-  "created_by_full_name",
-  "title",
-  "slug",
-  "startDate",
-  "endDate",
-  "startTime",
-  "endTime",
-  "address",
-  "town",
-  "place",
-  "lat",
-  "lng",
-  "coords_source",
-  "price",
-  "image",
-  "images",
-  "organizers",
-  "ticketsLink",
-  "fbLink",
-  "youtubeUrl",
-  "phoneNumber",
-  "email",
-  "seriesId",
-  "host_id",
-  "isEventActive",
-  "isEventCancelled",
-  "isEventPremium",
-  "isSoldOut",
-].join(", ");
-
-function baseQuery(client: Client) {
-  return client
+// Selects all event fields except description, plus tags joined through event_tags.
+// With `tagIds`, rows are limited to events carrying any of those tags via an
+// inner join, and `matched_tags` holds just the matching links. Filtering in
+// Postgres replaces fetching every event_id for the tag and sending them back
+// as a huge `id=in.(...)` list, which is capped at 1000 rows and bloats logs.
+function baseQuery(client: Client, tagIds?: number[]) {
+  const filterByTags = tagIds !== undefined && tagIds.length > 0;
+  const query = client
     .from("events")
-    .select(`${LIST_COLUMNS}, event_tags(tags(id, title))`)
+    .select(
+      `${EVENT_LIST_COLUMNS}, event_tags(tags(id, title))${
+        filterByTags ? ", matched_tags:event_tags!inner(tag_id)" : ""
+      }`,
+    )
     .eq("isEventActive", true);
+  return filterByTags ? query.in("matched_tags.tag_id", tagIds) : query;
 }
 
-async function applyFilters(
-  client: Client,
+function matchedTagCount(row: EventRow): number {
+  return Array.isArray(row.matched_tags) ? row.matched_tags.length : 0;
+}
+
+function applyFilters(
   query: ReturnType<typeof baseQuery>,
   params: Partial<GetEventsParams>,
 ) {
-  const { tagIds, search, from, to, isFree, place, page, pageSize } = params;
+  const { search, from, to, isFree, place, page, pageSize } = params;
 
   if (search) {
     query = query.ilike("title", `%${search}%`);
@@ -228,19 +201,6 @@ async function applyFilters(
     query = query.ilike("place", `%${place}%`);
   }
 
-  if (tagIds && tagIds.length > 0) {
-    // Many-to-many: fetch matching event IDs first, then filter.
-    // Deduplicate so an event tagged with multiple selected tags appears once.
-    const { data: links } = await client
-      .from("event_tags")
-      .select("event_id")
-      .in("tag_id", tagIds);
-
-    const ids = [...new Set(links?.map((l) => l.event_id) ?? [])];
-    if (ids.length === 0) return null;
-    query = query.in("id", ids);
-  }
-
   if (page !== undefined || pageSize !== undefined) {
     const normalizedPage = page ?? 1;
     const normalizedPageSize = pageSize ?? EVENTS_PAGE_SIZE;
@@ -261,16 +221,13 @@ async function getActiveEvents(
 ): Promise<Event[]> {
   const today = todayStr();
   // endDate >= today catches both multi-day events still running and future events.
-  const q = baseQuery(client)
+  const q = baseQuery(client, params.tagIds)
     .gte("endDate", today)
     .order("isEventPremium", { ascending: false, nullsFirst: false })
     .order("startDate", { ascending: true })
     .order("startTime", { ascending: true });
 
-  const query = await applyFilters(client, q, params);
-  if (!query) return [];
-
-  const { data, error } = await executeQuery(query);
+  const { data, error } = await executeQuery(applyFilters(q, params));
   if (error) throw error;
   const now = new Date();
   const visible = (data ?? [])
@@ -318,16 +275,13 @@ async function getCurrentEvents(
   params: Partial<GetEventsParams> = {},
 ): Promise<Event[]> {
   const today = todayStr();
-  const q = baseQuery(client)
+  const q = baseQuery(client, params.tagIds)
     .gte("endDate", today)
     .order("isEventPremium", { ascending: false, nullsFirst: false })
     .order("startDate", { ascending: true })
     .order("startTime", { ascending: true });
 
-  const query = await applyFilters(client, q, params);
-  if (!query) return [];
-
-  const { data, error } = await executeQuery(query);
+  const { data, error } = await executeQuery(applyFilters(q, params));
   if (error) throw error;
   const now = new Date();
   const visible = (data ?? [])
@@ -345,17 +299,14 @@ async function getPastEvents(
   const today = todayStr();
   const windowStart = daysAgoStr(PAST_EVENTS_WINDOW_DAYS);
 
-  const q = baseQuery(client)
+  const q = baseQuery(client, params.tagIds)
     .lte("endDate", today)
     .gte("endDate", windowStart)
     .order("isEventPremium", { ascending: false, nullsFirst: false })
     .order("endDate", { ascending: false })
     .order("startDate", { ascending: false });
 
-  const query = await applyFilters(client, q, params);
-  if (!query) return [];
-
-  const { data, error } = await executeQuery(query);
+  const { data, error } = await executeQuery(applyFilters(q, params));
   if (error) throw error;
   const now = new Date();
   const ended = (data ?? []).map(mapEvent).filter((e) => isEventEnded(e, now));
@@ -422,35 +373,19 @@ async function getRelatedEvents(
 
   const normalizedTitle = eventTitle.trim().toLocaleLowerCase();
 
-  const { data: links, error: linksError } = await client
-    .from("event_tags")
-    .select("event_id, tag_id")
-    .in("tag_id", tagIds);
-
-  if (linksError) throw linksError;
-
-  const overlapCounts = new Map<number, number>();
-
-  for (const link of links ?? []) {
-    if (link.event_id === eventId) continue;
-    overlapCounts.set(
-      link.event_id,
-      (overlapCounts.get(link.event_id) ?? 0) + 1,
-    );
-  }
-
-  const relatedIds = Array.from(overlapCounts.keys());
-  if (relatedIds.length === 0) return [];
-
   const today = todayStr();
-  const q = baseQuery(client)
+  const q = baseQuery(client, tagIds)
     .gte("endDate", today)
-    .in("id", relatedIds)
+    .neq("id", eventId)
     .order("startDate", { ascending: true })
     .order("startTime", { ascending: true });
 
   const { data, error } = await executeQuery(q);
   if (error) throw error;
+
+  const overlapCounts = new Map<number, number>(
+    (data ?? []).map((row) => [row.id, matchedTagCount(row)]),
+  );
 
   const now = new Date();
 
@@ -525,12 +460,14 @@ async function getRelatedEvents(
 // Requires an authenticated Supabase client — RLS must allow
 // `SELECT WHERE "createdBy" = auth.uid()` on the events table.
 async function getMyEvents(client: Client, userId: string): Promise<Event[]> {
-  const { data, error } = await client
-    .from("events")
-    .select("*, event_tags(tags(id, title))")
-    .eq("createdBy", userId)
-    .order("startDate", { ascending: false })
-    .order("startTime", { ascending: false });
+  const { data, error } = await executeQuery(
+    client
+      .from("events")
+      .select(`${EVENT_LIST_COLUMNS}, event_tags(tags(id, title))`)
+      .eq("createdBy", userId)
+      .order("startDate", { ascending: false })
+      .order("startTime", { ascending: false }),
+  );
 
   if (error) throw error;
   return (data ?? []).map(mapEvent);
@@ -539,11 +476,9 @@ async function getMyEvents(client: Client, userId: string): Promise<Event[]> {
 async function getEventsByIds(client: Client, ids: number[]): Promise<Event[]> {
   if (ids.length === 0) return [];
 
-  const { data, error } = await client
-    .from("events")
-    .select("*, event_tags(tags(id, title))")
-    .in("id", ids)
-    .eq("isEventActive", true);
+  const { data, error } = await executeQuery(
+    baseQuery(client).in("id", ids),
+  );
 
   if (error) throw error;
   return (data ?? []).map(mapEvent);
@@ -598,14 +533,13 @@ async function getEventsByMonthRange(
   const firstDay = format(new Date(year, month, 1), "yyyy-MM-dd");
   const lastDay = format(new Date(year, month + 1, 0), "yyyy-MM-dd");
 
-  const { data, error } = await client
-    .from("events")
-    .select("*, event_tags(tags(id, title))")
-    .eq("isEventActive", true)
-    .lte("startDate", lastDay)
-    .gte("endDate", firstDay)
-    .order("startDate", { ascending: true })
-    .order("startTime", { ascending: true });
+  const { data, error } = await executeQuery(
+    baseQuery(client)
+      .lte("startDate", lastDay)
+      .gte("endDate", firstDay)
+      .order("startDate", { ascending: true })
+      .order("startTime", { ascending: true }),
+  );
 
   if (error) throw error;
   return (data ?? []).map(mapEvent);

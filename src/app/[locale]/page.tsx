@@ -19,6 +19,7 @@ import { articlesApi, eventsApi } from "~/lib/api";
 import { serializeJsonLd } from "~/lib/article-jsonld";
 import { buildEventCollectionJsonLd } from "~/lib/event-jsonld";
 import { formatEventTitle } from "~/lib/event-utils";
+import { getCachedActiveEvents } from "~/lib/public-events-cache";
 import { buildAlternates } from "~/lib/seo";
 import { createSupabasePublicServerClient } from "~/lib/supabase/server";
 import type { Event, GetEventsParams } from "~/types";
@@ -137,12 +138,12 @@ export default async function HomePage({ params, searchParams }: Props) {
   if (filtered) {
     const [filteredEvents, allEvents] = await Promise.all([
       eventsApi.getActiveEvents(client, filters),
-      eventsApi.getActiveEvents(client),
+      getCachedActiveEvents(),
     ]);
     initialData = filteredEvents;
     totalCount = allEvents.length;
   } else {
-    initialData = await eventsApi.getActiveEvents(client, filters);
+    initialData = await getCachedActiveEvents();
     totalCount = initialData.length;
   }
 

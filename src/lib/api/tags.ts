@@ -5,28 +5,34 @@ import type { Database } from "~/types/database";
 
 type Client = SupabaseClient<Database>;
 
-// Returns all tags that appear in at least one event, sorted by usage
-// (most-used first). Two queries + JS sort avoids complex GROUP BY.
-async function getTags(client: Client): Promise<Tag[]> {
-  const [tagsResult, linksResult] = await Promise.all([
-    client.from("tags").select("id, title"),
-    client.from("event_tags").select("tag_id"),
-  ]);
-
-  if (tagsResult.error) throw tagsResult.error;
-
-  // Count how many events use each tag.
-  const counts = new Map<number, number>();
-  for (const link of linksResult.data ?? []) {
-    counts.set(link.tag_id, (counts.get(link.tag_id) ?? 0) + 1);
+// Supabase returns the embedded count as `[{ count: n }]`.
+function usageCount(eventTags: unknown): number {
+  if (!Array.isArray(eventTags)) return 0;
+  const first: unknown = eventTags[0];
+  if (first && typeof first === "object" && "count" in first) {
+    return typeof first.count === "number" ? first.count : 0;
   }
+  return 0;
+}
 
-  return (tagsResult.data ?? [])
+// Returns all tags sorted by usage (most-used first). The count is computed in
+// Postgres: pulling event_tags rows to count them client-side is capped at
+// 1000 rows by PostgREST and was most of the tag-related egress.
+async function getTags(client: Client): Promise<Tag[]> {
+  const { data, error } = await client
+    .from("tags")
+    .select("id, title, event_tags(count)");
+
+  if (error) throw error;
+
+  return (data ?? [])
+    .map(({ event_tags, ...tag }) => ({ tag, count: usageCount(event_tags) }))
     .filter(
-      (tag): tag is Tag =>
-        typeof tag.title === "string" && tag.title.length > 0,
+      (entry): entry is { tag: Tag; count: number } =>
+        typeof entry.tag.title === "string" && entry.tag.title.length > 0,
     )
-    .sort((a, b) => (counts.get(b.id) ?? 0) - (counts.get(a.id) ?? 0));
+    .sort((a, b) => b.count - a.count)
+    .map(({ tag }) => tag);
 }
 
 export const tagsApi = { getTags };

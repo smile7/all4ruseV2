@@ -14,5 +14,6 @@ export function useTags({ initialData }: Options = {}) {
     queryFn: () => tagsApi.getTags(getSupabaseBrowserClient()),
     initialData,
     staleTime: 5 * 60_000, // Tags change rarely — cache for 5 minutes.
+    refetchOnWindowFocus: false,
   });
 }

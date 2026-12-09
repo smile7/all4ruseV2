@@ -4,6 +4,9 @@ import { eventsApi } from "~/lib/api";
 import { getSupabaseBrowserClient } from "~/lib/supabase/client";
 import type { Event, GetEventsParams } from "~/types";
 
+// Event lists and tags never refetch on tab focus: each refetch downloads the
+// whole list from Supabase, and a stale list until reload is acceptable.
+
 type Options = {
   initialData?: Event[];
 };
@@ -19,6 +22,7 @@ export function useActiveEvents(
     initialData,
     placeholderData: keepPreviousData,
     staleTime: 60_000,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -32,6 +36,7 @@ export function usePastEvents(
     initialData,
     placeholderData: keepPreviousData,
     staleTime: 60_000,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -52,6 +57,7 @@ export function useCalendarMonthEvents(year: number, month: number) {
       eventsApi.getEventsByMonthRange(getSupabaseBrowserClient(), year, month),
     enabled: isPastOrCurrent,
     staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
     placeholderData: keepPreviousData,
   });
 }
@@ -67,5 +73,6 @@ export function useCurrentEvents(
     initialData,
     placeholderData: keepPreviousData,
     staleTime: 60_000,
+    refetchOnWindowFocus: false,
   });
 }

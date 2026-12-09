@@ -1,10 +1,11 @@
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
 
 import { z } from "zod";
 
 import { LOCALES } from "~/constants";
 import { eventIndexUrl, submitIndexNow } from "~/lib/indexnow";
+import { EVENTS_CACHE_TAG } from "~/lib/public-events-cache";
 import { createSupabaseServerClient } from "~/lib/supabase/server";
 
 const bodySchema = z.object({
@@ -21,6 +22,7 @@ const bodySchema = z.object({
  * can appear on has to be busted here rather than waiting for a timer.
  */
 function revalidateEventSurfaces(slug: string) {
+  revalidateTag(EVENTS_CACHE_TAG, { expire: 0 });
   for (const locale of LOCALES) {
     revalidatePath(`/${locale}/${slug}`);
     revalidatePath(`/${locale}`);
