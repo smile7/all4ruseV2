@@ -28,9 +28,8 @@ import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardHeader } from "~/components/ui/card";
 import { ADVERTISE_CONTACT_HASH, OG_IMAGE } from "~/constants";
 import { routing } from "~/i18n/routing";
-import { eventsApi } from "~/lib/api";
+import { getCachedActiveEvents } from "~/lib/public-events-cache";
 import { buildAlternates } from "~/lib/seo";
-import { createSupabasePublicServerClient } from "~/lib/supabase/server";
 import { cn } from "~/lib/utils";
 import { type AdvertiseInterest, parseAdvertiseInterest } from "~/types";
 
@@ -263,8 +262,7 @@ export default async function AdvertisePage({ params, searchParams }: Props) {
   const { interest: interestParam } = await searchParams;
   const defaultInterest = parseAdvertiseInterest(interestParam);
 
-  const client = createSupabasePublicServerClient();
-  const upcomingEvents = await eventsApi.getActiveEvents(client);
+  const upcomingEvents = await getCachedActiveEvents();
   const upcomingEventsCount = upcomingEvents.length;
 
   const opportunities = [

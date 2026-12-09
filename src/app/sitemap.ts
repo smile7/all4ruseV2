@@ -6,13 +6,7 @@ import {
   MIN_INDEXABLE_PERIOD_EVENTS,
   MIN_INDEXABLE_TAG_EVENTS,
 } from "~/constants";
-import {
-  articlesApi,
-  eventsApi,
-  hostsApi,
-  profilesApi,
-  tagsApi,
-} from "~/lib/api";
+import { articlesApi, eventsApi, hostsApi, profilesApi } from "~/lib/api";
 import {
   eventPeriodPath,
   eventPeriodSlugs,
@@ -20,6 +14,10 @@ import {
 } from "~/lib/event-periods";
 import { eventTagSlug } from "~/lib/event-tag-slug";
 import { todayInSofia } from "~/lib/event-utils";
+import {
+  getCachedActiveEvents,
+  getCachedTags,
+} from "~/lib/public-events-cache";
 import { ARTICLES_PATH, hostPath, LOCALE_TO_HREFLANG } from "~/lib/seo";
 import { createSupabasePublicServerClient } from "~/lib/supabase/server";
 
@@ -117,8 +115,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     profilesApi.getIndexableUsernames(client),
     hostsApi.getHostSitemapEntries(client),
     articlesApi.getArticleSitemapEntries(client),
-    tagsApi.getTags(client).catch(() => []),
-    eventsApi.getActiveEvents(client).catch(() => []),
+    getCachedTags().catch(() => []),
+    getCachedActiveEvents().catch(() => []),
   ]);
 
   // Mirrors the noindex rule on the tag page itself.

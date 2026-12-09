@@ -18,12 +18,13 @@ import {
 } from "~/constants";
 import { localizedEventTagTitle } from "~/i18n/event-tag-label";
 import { Link } from "~/i18n/navigation";
-import { eventsApi, tagsApi } from "~/lib/api";
+import { eventsApi } from "~/lib/api";
 import { buildBreadcrumbJsonLd, serializeJsonLd } from "~/lib/article-jsonld";
 import { buildEventCollectionJsonLd } from "~/lib/event-jsonld";
 import { eventTagSlug, findEventTagBySlug } from "~/lib/event-tag-slug";
 import { formatEventTagDisplayLabel } from "~/lib/event-tag-styles";
 import { formatEventTitle } from "~/lib/event-utils";
+import { getCachedTags } from "~/lib/public-events-cache";
 import { buildAlternates, truncateForMeta } from "~/lib/seo";
 import { createSupabasePublicServerClient } from "~/lib/supabase/server";
 
@@ -33,10 +34,6 @@ const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://all4ruse.com";
 
 /** Related tags shown under the list, purely for internal linking. */
 const RELATED_TAG_COUNT = 12;
-
-const getTagsCached = cache(() =>
-  tagsApi.getTags(createSupabasePublicServerClient()),
-);
 
 const getTagEventsCached = cache((tagId: number) =>
   eventsApi.getActiveEvents(createSupabasePublicServerClient(), {
@@ -50,7 +47,7 @@ type Props = {
 
 export async function generateStaticParams() {
   try {
-    const tags = await getTagsCached();
+    const tags = await getCachedTags();
     // Bulgarian only — pre-rendering the tag vocabulary in all four locales
     // quadrupled build time for pages the other locales barely get crawled on.
     return tags
@@ -76,7 +73,7 @@ function redirectLooseTagSlug(locale: string, tagSlug: string, title: string) {
 }
 
 async function resolve(locale: string, tagSlug: string) {
-  const tags = await getTagsCached();
+  const tags = await getCachedTags();
   const tag = findEventTagBySlug(tags, tagSlug);
   if (!tag) return null;
 
