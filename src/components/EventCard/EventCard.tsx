@@ -119,7 +119,9 @@ export function EventCard({
   const article = (
     <article
       className={cn(
-        "bg-card text-card-foreground group-focus-visible:ring-ring relative flex h-full flex-col overflow-hidden rounded-2xl border shadow-sm transition-all duration-200 group-hover:-translate-y-1 group-hover:shadow-lg group-focus-visible:ring-2",
+        // content-visibility keeps off-screen cards cheap during fast flings;
+        // without it, mobile WebKit can OOM decoding every dual-layer image.
+        "bg-card text-card-foreground group-focus-visible:ring-ring relative flex h-full flex-col overflow-hidden rounded-2xl border shadow-sm transition-all duration-200 group-hover:-translate-y-1 group-hover:shadow-lg group-focus-visible:ring-2 [content-visibility:auto] [contain-intrinsic-size:auto_320px]",
         !showManageActions &&
           event.isEventPremium &&
           "ring-1 shadow-amber-500/20 ring-amber-400",
@@ -127,24 +129,15 @@ export function EventCard({
     >
       {/* ── Image ──────────────────────────────────────────────────────── */}
       <ViewTransition name={`event-image-${event.id}`}>
-        <div className="relative aspect-video overflow-hidden">
-          {/* Blurred background — fills letterbox gaps on portrait images */}
-          <Image
-            src={imageUrl}
-            alt=""
-            fill
-            aria-hidden
-            tabIndex={-1}
-            className="scale-110 object-cover blur-2xl brightness-75 saturate-150"
-            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
-          />
-
-          {/* Full image — contained, never cropped */}
+        <div className="bg-muted relative aspect-video overflow-hidden">
+          {/* Single image + muted letterbox. A second full-size blur-2xl twin
+              made fast mobile/PWA flings OOM (blank white / “error on
+              all4ruse.com”). Keep letterboxing with bg-muted instead. */}
           <Image
             src={imageUrl}
             alt={formattedTitle}
             fill
-            className="z-10 object-contain"
+            className="object-contain"
             sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
           />
 
@@ -185,7 +178,7 @@ export function EventCard({
               </>
             )}
             <p className="mt-2 text-sm leading-none font-semibold tabular-nums">
-              {event.startTime.slice(0, 5)}
+              {(event.startTime ?? "").slice(0, 5)}
             </p>
           </div>
 
