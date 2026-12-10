@@ -530,6 +530,7 @@ export function EventForm({
     useState<RecurrencePattern>("weekly");
   const [recurrencePeriodEnd, setRecurrencePeriodEnd] = useState("");
   const [recurrenceWeekdays, setRecurrenceWeekdays] = useState<number[]>([]);
+  const [wantsPremiumPlacement, setWantsPremiumPlacement] = useState(false);
   const [images, setImages] = useState<UploadableImage[]>(() =>
     initialData ? buildInitialImages(initialData) : [],
   );
@@ -541,7 +542,6 @@ export function EventForm({
   );
   const baselineTogglesRef = useRef({
     isFree: baselineFreeFromEvent(initialData),
-  });
   const placesCoordsRef = useRef<StashedPlacesCoords | null>(null);
   const [draftCoords, setDraftCoords] = useState<EventCoordsWrite>(() =>
     mode === "edit" && initialData
@@ -568,6 +568,7 @@ export function EventForm({
     baselineImagesFingerprintRef.current;
   const togglesDirty =
     isFree !== baselineTogglesRef.current.isFree || isRecurring;
+
 
   // Duplicates carry the source event's host; the new row is linked on save.
   const initialHostId = initialData?.host_id ?? null;

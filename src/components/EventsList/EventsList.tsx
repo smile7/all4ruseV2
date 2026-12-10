@@ -276,7 +276,10 @@ function ActiveEventsList({ initialData, totalCount }: Omit<Props, "variant">) {
     if (view !== "calendar") {
       document.documentElement.style.overflow = "";
       const frame = requestAnimationFrame(() => setCalendarHeight(null));
-      return () => cancelAnimationFrame(frame);
+      return () => {
+        cancelAnimationFrame(frame);
+        document.documentElement.style.overflow = "";
+      };
     }
 
     window.scrollTo({ top: 0 });
@@ -323,11 +326,14 @@ function ActiveEventsList({ initialData, totalCount }: Omit<Props, "variant">) {
     });
 
     window.addEventListener("resize", measure);
+    // iOS PWA can soft-recover after a WebContent crash; clear any stale lock.
+    window.addEventListener("pageshow", measure);
 
     return () => {
       cancelled = true;
       cancelAnimationFrame(frameId);
       window.removeEventListener("resize", measure);
+      window.removeEventListener("pageshow", measure);
       document.documentElement.style.overflow = "";
       // Keep the measured height when swapping to avoid
       // the slot collapsing for a frame. Grid view clears it in the branch above.

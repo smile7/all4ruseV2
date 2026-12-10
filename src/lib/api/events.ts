@@ -715,6 +715,7 @@ async function createEvent(
       ...eventCoordsFields(data),
       isEventActive: trustedPublisher,
       isEventPremium: false,
+      premiumRequested: data.premiumRequested === true,
       isEventCancelled: false,
       isSoldOut: false,
       createdBy: userId,
