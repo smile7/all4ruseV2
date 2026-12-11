@@ -13,7 +13,8 @@
     "db:types": "export $(grep -v '^#' .env.local | xargs) && supabase gen types typescript --project-id $SUPABASE_PROJECT_REF --schema public > src/types/database.tmp.ts && mv src/types/database.tmp.ts src/types/database.ts",
     "geocode:upcoming": "node --conditions=react-server --env-file=.env.local --import tsx scripts/geocode-upcoming.ts",
     "usernames:fix": "node --conditions=react-server --env-file=.env.local --import tsx scripts/fix-profile-usernames.ts",
-    "hosts:link": "node --conditions=react-server --env-file=.env.local --import tsx scripts/link-event-hosts.ts"
+    "hosts:link": "node --conditions=react-server --env-file=.env.local --import tsx scripts/link-event-hosts.ts",
+    "events:fix-q1-years": "node --conditions=react-server --env-file=.env.local --import tsx scripts/fix-q1-2026-event-years.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.4.1",
