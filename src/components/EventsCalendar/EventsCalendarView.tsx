@@ -499,15 +499,8 @@ export function EventsCalendarView({ events, calendarHeight, onClose }: Props) {
   const calendarHeightSettledRef = useRef(calendarHeight !== undefined);
   const [visibleWeekIndex, setVisibleWeekIndex] = useState(0);
 
-  // Fetches all events (including past) for the displayed month.
-  // The hook is only enabled for the current month and past months — future months stay empty.
   const { data: monthEvents = [], isFetched: monthEventsFetched } =
     useCalendarMonthEvents(year, month);
-
-  // Whether the displayed month can have historical events (i.e. the query is active).
-  const isCurrentOrPast =
-    year < now.getFullYear() ||
-    (year === now.getFullYear() && month <= now.getMonth());
 
   // Compute weeks and today's position before effects that depend on them.
   const weeks = useMemo(() => getMonthWeeks(year, month), [year, month]);
@@ -519,10 +512,8 @@ export function EventsCalendarView({ events, calendarHeight, onClose }: Props) {
 
   // Scroll today's week row into view once the data is stable.
   // On first open, monthEvents may not be in cache yet, so cell heights aren't
-  // final until the fetch completes. Waiting for isFetched (or for a future
-  // month where the query is disabled) ensures cell heights are settled before
-  // we scroll, fixing the "first time doesn't scroll" bug.
-  const isReadyToScroll = !isCurrentOrPast || monthEventsFetched;
+  // final until the fetch completes.
+  const isReadyToScroll = monthEventsFetched;
 
   // Mark calendarHeight as settled the moment it becomes defined.
   // React runs effects in declaration order, so this effect always updates the
@@ -592,16 +583,11 @@ export function EventsCalendarView({ events, calendarHeight, onClose }: Props) {
     return () => container.removeEventListener("scroll", updateVisibleWeek);
   }, []);
 
-  // For current/past months, monthEvents is the authoritative source (includes past events).
-  // While monthEvents loads, supplement with the already-cached active events to avoid flicker.
-  // For future months, monthEvents is empty so we fall back to the active events prop.
   const displayEvents = useMemo(() => {
-    if (!isCurrentOrPast) return events;
-
     const monthIds = new Set(monthEvents.map((e) => e.id));
     const activeNotInMonth = events.filter((e) => !monthIds.has(e.id));
     return [...monthEvents, ...activeNotInMonth];
-  }, [events, monthEvents, isCurrentOrPast]);
+  }, [events, monthEvents]);
 
   const weekDatas = useMemo(
     () => weeks.map((w) => computeWeekSlots(w, displayEvents)),

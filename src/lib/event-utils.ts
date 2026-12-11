@@ -233,13 +233,19 @@ export function formatFullDate(
 export function formatEventMonthHeading(
   dateStr: string,
   locale: string,
+  options?: { referenceToday?: string },
 ): string {
   const date = parseLocalDate(dateStr);
   const intlLocale = getIntlLocale(locale);
   const month = new Intl.DateTimeFormat(intlLocale, {
     month: "long",
   }).format(date);
-  return month.charAt(0).toLocaleUpperCase(intlLocale) + month.slice(1);
+  const label = month.charAt(0).toLocaleUpperCase(intlLocale) + month.slice(1);
+  const refYear = parseLocalDate(options?.referenceToday ?? todayInSofia()).getFullYear();
+  if (date.getFullYear() !== refYear) {
+    return `${label} ${date.getFullYear()}`;
+  }
+  return label;
 }
 
 /**

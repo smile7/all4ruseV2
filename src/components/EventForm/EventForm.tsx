@@ -72,7 +72,12 @@ import {
   classifyEventSaveError,
   storageUploadError,
 } from "~/lib/event-save-error";
-import { getEventImageUrl, isFreeEventPrice } from "~/lib/event-utils";
+import {
+  getEventImageUrl,
+  isFreeEventPrice,
+  parseLocalDate,
+  todayInSofia,
+} from "~/lib/event-utils";
 import { getFailureMessage, reportFailure } from "~/lib/failures";
 import {
   coordsFromStoredEvent,
@@ -390,29 +395,49 @@ function buildInitialImages(event: Event): UploadableImage[] {
   }));
 }
 
-function forceDateToCurrentYear(dateStr: string): string {
+/**
+ * Scraped dates often omit the year. Pickers may already include a future year
+ * (e.g. January 2027 while still in December 2026) — that year must be kept.
+ */
+function normalizeUpcomingEventDate(
+  dateStr: string,
+  todayYmd: string = todayInSofia(),
+): string {
   if (!dateStr) return dateStr;
 
   const parsedDate = parseISO(dateStr);
   if (!isValid(parsedDate)) return dateStr;
 
-  const currentYear = new Date().getFullYear();
+  const calendarYear = parseLocalDate(todayYmd).getFullYear();
+  const inputYear = parsedDate.getFullYear();
+
+  if (inputYear > calendarYear) {
+    return format(parsedDate, "yyyy-MM-dd");
+  }
+
   const month = parsedDate.getMonth();
   const day = Math.min(
     parsedDate.getDate(),
-    new Date(currentYear, month + 1, 0).getDate(),
+    new Date(calendarYear, month + 1, 0).getDate(),
   );
 
-  return format(new Date(currentYear, month, day), "yyyy-MM-dd");
+  let year = calendarYear;
+  let normalized = format(new Date(year, month, day), "yyyy-MM-dd");
+  if (normalized < todayYmd) {
+    year += 1;
+    normalized = format(new Date(year, month, day), "yyyy-MM-dd");
+  }
+  return normalized;
 }
 
-/** Keep month/day, but if the series crosses 1 Jan the end stays in the next year. */
-function alignRangeToCurrentYear(
+/** Normalize start/end; if the range crosses New Year, bump the end into the next year. */
+function alignEventDateRange(
   startDate: string,
   endDate: string,
+  todayYmd: string = todayInSofia(),
 ): { startDate: string; endDate: string } {
-  const start = forceDateToCurrentYear(startDate);
-  let end = forceDateToCurrentYear(endDate || startDate);
+  const start = normalizeUpcomingEventDate(startDate, todayYmd);
+  let end = normalizeUpcomingEventDate(endDate || startDate, todayYmd);
   if (start && end && end < start) {
     const parsedEnd = parseISO(end);
     if (isValid(parsedEnd)) {
@@ -847,13 +872,16 @@ export function EventForm({
         return;
       }
       const shouldForceCurrentYear = mode !== "edit";
-      const alignedEventDates = alignRangeToCurrentYear(
+      const todayYmd = todayInSofia();
+      const alignedEventDates = alignEventDateRange(
         values.startDate,
         values.endDate || values.startDate,
+        todayYmd,
       );
-      const alignedSeries = alignRangeToCurrentYear(
+      const alignedSeries = alignEventDateRange(
         values.startDate,
         recurrencePeriodEnd,
+        todayYmd,
       );
       const startDate = shouldForceCurrentYear
         ? alignedEventDates.startDate
@@ -1431,7 +1459,7 @@ export function EventForm({
                   {/* Occurrence count preview */}
                   {(() => {
                     if (!startDate || !recurrencePeriodEnd) return null;
-                    const aligned = alignRangeToCurrentYear(
+                    const aligned = alignEventDateRange(
                       startDate,
                       recurrencePeriodEnd,
                     );
